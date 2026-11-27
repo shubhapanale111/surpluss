@@ -1,0 +1,102 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-surpluss}
+      POSTGRES_USER: ${POSTGRES_USER:-surpluss}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-surpluss} -d ${POSTGRES_DB:-surpluss}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: ./backend
+      target: builder
+    command: >
+      sh -c "npx prisma migrate deploy && echo 'Migration done'"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-surpluss}:${POSTGRES_PASSWORD:-change-me-local}@postgres:5432/${POSTGRES_DB:-surpluss}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+      target: api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-surpluss}:${POSTGRES_PASSWORD:-change-me-local}@postgres:5432/${POSTGRES_DB:-surpluss}?schema=public
+      PORT: 3000
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+      LEASE_MS: ${LEASE_MS:-30000}
+      HEARTBEAT_MS: ${HEARTBEAT_MS:-10000}
+      POLL_MS: ${POLL_MS:-500}
+      BACKOFF_BASE_MS: ${BACKOFF_BASE_MS:-1000}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker-1:
+    build:
+      context: ./backend
+      target: worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-surpluss}:${POSTGRES_PASSWORD:-change-me-local}@postgres:5432/${POSTGRES_DB:-surpluss}?schema=public
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+      LEASE_MS: ${LEASE_MS:-30000}
+      HEARTBEAT_MS: ${HEARTBEAT_MS:-10000}
+      POLL_MS: ${POLL_MS:-500}
+      BACKOFF_BASE_MS: ${BACKOFF_BASE_MS:-1000}
+      WORKER_ID: worker-1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker-2:
+    build:
+      context: ./backend
+      target: worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-surpluss}:${POSTGRES_PASSWORD:-change-me-local}@postgres:5432/${POSTGRES_DB:-surpluss}?schema=public
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+      LEASE_MS: ${LEASE_MS:-30000}
+      HEARTBEAT_MS: ${HEARTBEAT_MS:-10000}
+      POLL_MS: ${POLL_MS:-500}
+      BACKOFF_BASE_MS: ${BACKOFF_BASE_MS:-1000}
+      WORKER_ID: worker-2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:

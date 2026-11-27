@@ -1,0 +1,2 @@
+export const LOGGER_CONTEXT_TOKEN = 'LOGGER_CONTEXT_TOKEN';
+export const DEFAULT_LOGGER_CONTEXT = 'App';
